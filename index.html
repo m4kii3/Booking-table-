@@ -1,0 +1,280 @@
+```html
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบจองโต๊ะเรียนเรียลไทม์</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Kanit', sans-serif; }
+        .classroom-container { min-width: 950px; padding: 4rem; padding-right: 10rem; position: relative; }
+        .row-container { display: flex; align-items: center; gap: 3rem; margin-bottom: 2.5rem; position: relative; }
+        
+        /* Modal Animation */
+        .modal-active { display: flex !important; }
+        .desk-card { transition: all 0.2s ease-in-out; }
+        .desk-card:active { transform: scale(0.95); }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen">
+
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="fixed inset-0 bg-white z-[100] flex flex-col items-center justify-center">
+        <div class="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+        <p class="mt-4 text-slate-600 font-medium">กำลังเตรียมห้องเรียน...</p>
+    </div>
+
+    <!-- Booking Modal -->
+    <div id="booking-modal" class="fixed inset-0 bg-black/50 z-[90] hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+            <h3 id="modal-title" class="text-xl font-bold text-slate-800 mb-4">จองโต๊ะ</h3>
+            <input type="text" id="name-input" placeholder="พิมพ์ชื่อของคุณที่นี่..." 
+                   class="w-full border-2 border-slate-200 rounded-xl px-4 py-3 focus:border-blue-500 outline-none transition-all mb-4 text-lg">
+            <div class="flex gap-3">
+                <button onclick="closeModal()" class="flex-1 py-3 bg-slate-100 text-slate-600 rounded-xl font-bold hover:bg-slate-200 transition-colors">ยกเลิก</button>
+                <button onclick="confirmBooking()" class="flex-1 py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200">ยืนยันการจอง</button>
+            </div>
+            <button onclick="deleteBooking()" id="delete-btn" class="w-full mt-3 text-red-500 text-sm font-medium hover:underline hidden">ยกเลิกการจองโต๊ะนี้</button>
+        </div>
+    </div>
+
+    <div class="flex flex-col items-center p-4 md:p-8">
+        <!-- Header Section -->
+        <div class="max-w-4xl w-full mb-8">
+            <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-4">
+                <div class="text-center md:text-left">
+                    <h1 class="text-2xl font-bold text-slate-800">จองโต๊ะเรียนเรียลไทม์</h1>
+                    <p class="text-slate-500 text-sm">ข้อมูลจะอัปเดตอัตโนมัติเมื่อมีคนจอง</p>
+                </div>
+                <div class="px-4 py-2 bg-blue-50 text-blue-600 rounded-full text-xs font-bold border border-blue-100">
+                    สถานะ: <span id="auth-status">กำลังเชื่อมต่อ...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Classroom Layout -->
+        <div class="w-full max-w-7xl overflow-x-auto bg-white rounded-[2.5rem] shadow-xl border border-slate-200">
+            <div class="classroom-container">
+                
+                <!-- Objects: Windows -->
+                <div class="absolute left-0 top-1/4 bottom-1/4 w-12 bg-sky-50 border-r-4 border-sky-100 flex items-center justify-center rounded-r-2xl shadow-inner">
+                    <div class="flex flex-col items-center gap-8 text-sky-300 opacity-50">
+                        <span class="transform -rotate-90 font-black tracking-[0.5em] text-xl">WINDOW</span>
+                    </div>
+                </div>
+
+                <!-- Objects: Door (Right Side) -->
+                <div class="absolute right-0 bottom-24 w-16 h-48 bg-amber-50 border-l-8 border-amber-200 flex items-center justify-center rounded-l-3xl shadow-inner z-10">
+                    <span class="transform rotate-90 font-black tracking-[0.3em] text-amber-700/30 text-xl">DOOR</span>
+                </div>
+
+                <!-- Objects: Teacher Zone -->
+                <div class="absolute top-12 right-40">
+                    <div class="w-32 h-20 bg-amber-800 rounded-lg shadow-xl flex items-center justify-center border-b-8 border-amber-950 text-white font-bold text-sm">
+                        โต๊ะครู
+                    </div>
+                    <div class="w-12 h-12 bg-slate-800 rounded-full mx-auto mt-4 border-4 border-white shadow-md"></div>
+                </div>
+
+                <!-- BlackBoard -->
+                <div class="w-2/3 mx-auto h-20 bg-slate-800 rounded-2xl flex items-center justify-center shadow-2xl border-4 border-slate-700 mb-20 relative">
+                    <div class="absolute inset-2 border border-slate-600/50 rounded-lg"></div>
+                    <span class="text-slate-400 font-bold text-2xl tracking-[1em] ml-4">กระดานดำ</span>
+                </div>
+
+                <!-- Desk Rows -->
+                <div id="classroom-grid" class="flex flex-col items-center">
+                    <!-- Dynamic Content -->
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Environment Variables
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'classroom-realtime-v1';
+        
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        let user = null;
+        let currentSelectedDesk = null;
+        let localDesksData = {};
+
+        // 1. Auth Flow
+        async function startAuth() {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (e) { console.error("Auth Failed", e); }
+        }
+
+        onAuthStateChanged(auth, (u) => {
+            if (u) {
+                user = u;
+                document.getElementById('auth-status').textContent = "ออนไลน์ (พร้อมจอง)";
+                document.getElementById('loading-screen').classList.add('hidden');
+                listenToDesks();
+            }
+        });
+
+        // 2. Realtime Listener
+        function listenToDesks() {
+            const desksRef = collection(db, 'artifacts', appId, 'public', 'data', 'desks');
+            onSnapshot(desksRef, (snapshot) => {
+                localDesksData = {};
+                snapshot.forEach(d => localDesksData[d.id] = d.data());
+                renderUI();
+            });
+        }
+
+        // 3. Render Classroom
+        const rowConfigs = [
+            { id: 'A', label: 'A (ติดกระดาน)' },
+            { id: 'B', label: 'B (แถวกลาง)' },
+            { id: 'C', label: 'C (ติดประตู)' }
+        ];
+
+        function renderUI() {
+            const grid = document.getElementById('classroom-grid');
+            grid.innerHTML = '';
+
+            rowConfigs.forEach(row => {
+                const rowEl = document.createElement('div');
+                rowEl.className = 'row-container';
+                
+                // Row Label
+                const label = document.createElement('div');
+                label.className = 'absolute -left-20 top-1/2 -translate-y-1/2 bg-white border border-slate-200 text-slate-400 px-4 py-1 rounded-full font-bold text-sm shadow-sm';
+                label.textContent = `แถว ${row.id}`;
+                rowEl.appendChild(label);
+
+                // 3 Groups
+                for (let g = 0; g < 3; g++) {
+                    const group = document.createElement('div');
+                    group.className = 'flex gap-4 bg-slate-50/50 p-4 rounded-[2rem] border border-slate-100';
+                    
+                    // 3 Desks
+                    for (let d = 1; d <= 3; d++) {
+                        const deskNum = (g * 3) + d;
+                        const deskId = `${row.id}${deskNum}`;
+                        const data = localDesksData[deskId];
+                        group.appendChild(createDeskUI(deskId, data));
+                    }
+                    rowEl.appendChild(group);
+                }
+                grid.appendChild(rowEl);
+            });
+        }
+
+        function createDeskUI(id, data) {
+            const isTaken = !!data && !!data.name;
+            const wrap = document.createElement('div');
+            wrap.className = 'flex flex-col items-center gap-3';
+
+            const desk = document.createElement('div');
+            desk.className = `desk-card w-24 h-24 rounded-2xl shadow-sm border-2 cursor-pointer flex flex-col items-center justify-center relative overflow-hidden transition-all ${isTaken ? 'bg-blue-600 border-blue-700 text-white shadow-blue-100 shadow-lg' : 'bg-white border-slate-200 hover:border-blue-400 hover:shadow-md'}`;
+            
+            desk.onclick = () => openModal(id, isTaken ? data.name : '');
+
+            if (isTaken) {
+                desk.innerHTML = `
+                    <div class="text-white/50 text-[10px] font-bold absolute top-2">${id}</div>
+                    <div class="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center mb-1 text-lg">👤</div>
+                    <div class="text-[13px] font-bold px-2 text-center w-full truncate">${data.name}</div>
+                `;
+            } else {
+                desk.innerHTML = `
+                    <div class="text-slate-300 text-[10px] font-bold absolute top-2">${id}</div>
+                    <div class="text-slate-300 text-[10px] font-bold">ว่าง</div>
+                `;
+            }
+
+            wrap.appendChild(desk);
+
+            const chair = document.createElement('div');
+            chair.className = `w-10 h-3 rounded-b-xl ${isTaken ? 'bg-blue-200' : 'bg-slate-200'}`;
+            wrap.appendChild(chair);
+
+            return wrap;
+        }
+
+        // 4. Modal Logic (แทนที่ Prompt)
+        window.openModal = (id, existingName) => {
+            currentSelectedDesk = id;
+            const modal = document.getElementById('booking-modal');
+            const input = document.getElementById('name-input');
+            const delBtn = document.getElementById('delete-btn');
+            
+            document.getElementById('modal-title').textContent = `จองโต๊ะ ${id}`;
+            input.value = existingName;
+            
+            if (existingName) delBtn.classList.remove('hidden');
+            else delBtn.classList.add('hidden');
+
+            modal.classList.add('modal-active');
+            input.focus();
+        };
+
+        window.closeModal = () => {
+            document.getElementById('booking-modal').classList.remove('modal-active');
+            currentSelectedDesk = null;
+        };
+
+        window.confirmBooking = async () => {
+            const name = document.getElementById('name-input').value.trim();
+            if (!name) {
+                alert("กรุณาพิมพ์ชื่อของคุณ");
+                return;
+            }
+            await updateData(currentSelectedDesk, name);
+            closeModal();
+        };
+
+        window.deleteBooking = async () => {
+            if (confirm(`ยกเลิกการจองโต๊ะ ${currentSelectedDesk} ใช่หรือไม่?`)) {
+                await updateData(currentSelectedDesk, null);
+                closeModal();
+            }
+        };
+
+        // 5. Database Actions
+        async function updateData(id, name) {
+            if (!user) return;
+            const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'desks', id);
+            try {
+                if (!name) {
+                    await deleteDoc(docRef);
+                } else {
+                    await setDoc(docRef, {
+                        name: name,
+                        uid: user.uid,
+                        time: new Date().getTime()
+                    });
+                }
+            } catch (err) {
+                console.error("Update failed", err);
+                alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+            }
+        }
+
+        // Start
+        startAuth();
+    </script>
+</body>
+</html>
+
+```
